@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>S.C.P.I.A. - PROTOCOLE VISION v16.0</title>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+
+    <style>
+        :root { --amber: #ffb000; --bg: #0d0d0d; --red: #ff3333; --o5-gold: #d4af37; --blue: #0088ff; --green: #00ff00; }
+        * { box-sizing: border-box; transition: all 0.2s ease; }
+        body { background: var(--bg); color: var(--amber); font-family: 'Courier New', monospace; margin: 0; height: 100vh; display: flex; overflow: hidden; }
+        .crt::before { content: " "; display: block; position: absolute; top: 0; left: 0; bottom: 0; right: 0; background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.1) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.05), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.05)); z-index: 10; pointer-events: none; opacity: 0.1; }
+        #sidebar { width: 350px; border-right: 1px solid rgba(255,176,0,0.2); display: flex; flex-direction: column; padding: 25px; background: #080808; z-index: 5; }
+        #main-viewport { flex-grow: 1; display: flex; flex-direction: column; position: relative; }
+        #content-area { flex-grow: 1; padding: 40px; overflow-y: auto; }
+        .nav-item { background: transparent; color: inherit; padding: 12px; border: 1px solid transparent; cursor: pointer; margin-bottom: 8px; font-size: 0.85em; text-align: left; width: 100%; border-radius: 4px; font-family: inherit; }
+        .nav-item:hover { background: rgba(255,176,0,0.1); border-color: var(--amber); }
+        .chat-area { height: 250px; background: rgba(0,0,0,0.5); border: 1px solid #222; padding: 15px; overflow-y: auto; margin-bottom: 15px; font-size: 0.9em; }
+        input, textarea, select { background: #000; border: 1px solid #333; color: var(--amber); padding: 12px; width: 100%; margin-bottom: 12px; outline: none; font-family: inherit; }
+        .modal { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 500px; background: #111; border: 1px solid var(--amber); padding: 30px; z-index: 2000; box-shadow: 0 0 100px #000; }
+        .hidden { display: none !important; }
+        .status-bar { height: 30px; background: #000; border-top: 1px solid #222; display: flex; align-items: center; padding: 0 20px; font-size: 0.7em; color: #555; }
+        .meeting-banner { background: var(--red); color: #000; padding: 12px; font-weight: bold; text-align: center; cursor: pointer; animation: pulse 2s infinite; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.7; } 100% { opacity: 1; } }
+        .video-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin: 15px 0; }
+        .video-box { aspect-ratio: 16/9; background: #050505; border: 1px solid #333; position: relative; overflow: hidden; }
+        video { width: 100%; height: 100%; object-fit: cover; }
+    </style>
+</head>
+<body onload="initApp()">
+<div class="crt"></div>
+
+<div id="sidebar">
+    <div style="border-bottom: 1px solid rgba(255,176,0,0.2); padding-bottom: 20px; margin-bottom: 25px;">
+        <div style="font-weight: bold; letter-spacing: 3px;">S.C.P.I.A.</div>
+        <div style="font-size: 0.6em; opacity: 0.5;">P2P ENCRYPTED TERMINAL</div>
+    </div>
+    <div id="sidebar-ui" class="hidden">
+        <div id="u-card" style="margin-bottom: 25px; padding: 15px; background: rgba(255,255,255,0.03); border-left: 3px solid var(--amber);">
+            <div id="u-name" style="font-weight: bold;"></div>
+            <div id="u-role-tag" style="font-size: 0.7em; opacity: 0.6;"></div>
+        </div>
+        <div id="list-container" style="flex-grow: 1; overflow-y: auto;"></div>
+        <button class="nav-item" onclick="exitMeeting(); showChat()">[ MESSAGERIE ]</button>
+        <button id="btn-staff" class="nav-item hidden" onclick="exitMeeting(); viewStaffManager()">[ PERSONNEL ]</button>
+        <button id="btn-meeting-cmd" class="nav-item hidden" onclick="toggleMeeting()" style="color:var(--red)">[ RÉUNION ]</button>
+        <button class="nav-item" onclick="logout()" style="color:#777; margin-top: 20px;">[ DÉCONNEXION ]</button>
+    </div>
+</div>
+
+<div id="main-viewport">
+    <div id="meeting-notify" class="meeting-banner hidden" onclick="joinMeeting()">⚠️ LIAISON VIDÉO ENTRANTE - CLIQUEZ ICI ⚠️</div>
+    <div id="content-area">
+        <div id="login-screen" style="text-align: center; margin-top: 25vh;">
+            <h1>LOGIN SÉCURISÉ</h1>
+            <input type="password" id="pin-input" maxlength="4" style="width: 150px; font-size: 2em; text-align: center;" onkeyup="if(this.value.length==4) login()">
+        </div>
+    </div>
+    <div class="status-bar">
+        <span id="net-status">OFFLINE</span> | <span id="site-time"></span>
+    </div>
+</div>
+
+<script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyCQOXVUnUaIftJkj73JolhnbogCq43mdLw",
+      authDomain: "scp-terminal-782d8.firebaseapp.com",
+      databaseURL: "https://scp-terminal-782d8-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "scp-terminal-782d8",
+      storageBucket: "scp-terminal-782d8.firebasestorage.app",
+      messagingSenderId: "210509876049",
+      appId: "1:210509876049:web:b2a720205032d73345a170"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    
+    let user = null;
+    let staffDB = {};
+    let localStream = null;
+    let myPeer = null;
+    let currentCall = null;
+
+    function initApp() {
+        db.ref('staff').on('value', (s) => {
+            staffDB = s.val() || {};
+            staffDB["0000"] = { name: "O5-1", role: "O5-COUNCIL", lvl: 5, color: "var(--o5-gold)" };
+            document.getElementById('net-status').innerText = "RÉSEAU : CONNECTÉ";
+            document.getElementById('net-status').style.color = "var(--green)";
+        });
+
+        db.ref('meeting_active').on('value', (s) => {
+            localStorage.setItem('scp_meeting_active', s.val());
+            updateMeetingBanner();
+        });
+
+        const saved = sessionStorage.getItem('scp_session');
+        if(saved) { user = JSON.parse(saved); setupUI(); }
+        setInterval(() => { document.getElementById('site-time').innerText = new Date().toLocaleString(); }, 1000);
+    }
+
+    function login() {
+        const pin = document.getElementById('pin-input').value;
+        if(staffDB[pin]) {
+            user = staffDB[pin];
+            sessionStorage.setItem('scp_session', JSON.stringify(user));
+            setupUI();
+        } else {
+            alert("PIN INVALIDE"); document.getElementById('pin-input').value = "";
+        }
+    }
+
+    function setupUI() {
+        document.getElementById('login-screen').classList.add('hidden');
+        document.getElementById('sidebar-ui').classList.remove('hidden');
+        document.getElementById('u-name').innerText = user.name;
+        document.getElementById('u-name').style.color = user.color || 'var(--amber)';
+        document.getElementById('u-role-tag').innerText = user.role;
+        if(user.lvl >= 4) {
+            document.getElementById('btn-meeting-cmd').classList.remove('hidden');
+            document.getElementById('btn-staff').classList.remove('hidden');
+        }
+        updateMeetingBanner();
+        showChat();
+    }
+
+    function updateMeetingBanner() {
+        const active = localStorage.getItem('scp_meeting_active') === 'true';
+        document.getElementById('meeting-notify').classList.toggle('hidden', !(active && user));
+    }
+
+    // --- LOGIQUE VIDÉO P2P (PEERJS) ---
+
+    function initPeer() {
+        if(myPeer) return;
+        // On crée un ID unique basé sur le nom
+        const peerId = "scp-" + user.name.toLowerCase().replace(/\s+/g, '-') + "-" + Math.floor(Math.random()*999);
+        myPeer = new Peer(peerId, {
+            config: {'iceServers': [
+                { url: 'stun:stun.l.google.com:19302' },
+                { url: 'stun:stun1.l.google.com:19302' }
+            ]}
+        });
+
+        myPeer.on('open', (id) => {
+            console.log("Mon ID Peer : " + id);
+            // On s'enregistre sur Firebase pour que les autres nous voient
+            db.ref('active_video_peers/' + user.name.replace(/\s+/g, '_')).set(id);
+        });
+
+        myPeer.on('call', (call) => {
+            navigator.mediaDevices.getUserMedia({ video: true, audio: true }).then((stream) => {
+                call.answer(stream);
+                call.on('stream', (remoteStream) => {
+                    const rv = document.getElementById('remoteVideo');
+                    if(rv) rv.srcObject = remoteStream;
+                });
+                currentCall = call;
+            });
+        });
+    }
+
+    async function joinMeeting() {
+        initPeer();
+        document.getElementById('content-area').innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--red); padding-bottom:10px;">
+                <h2 style="color:var(--red); margin:0;">VISION-CONFÉRENCE SITE-19</h2>
+                <button onclick="exitMeeting(); showChat()" style="background:var(--red); border:none; font-weight:bold; cursor:pointer; padding:5px 15px;">QUITTER</button>
+            </div>
+            <div class="video-grid">
+                <div class="video-box"><video id="localVideo" autoplay muted style="transform: scaleX(-1);"></video><div style="position:absolute; bottom:5px; left:5px; font-size:10px; background:black;">MOI</div></div>
+                <div class="video-box"><video id="remoteVideo" autoplay></video><div style="position:absolute; bottom:5px; left:5px; font-size:10px; background:black;">CORRESPONDANT</div></div>
+            </div>
+            <div class="chat-area" id="meet-chat"></div>
+            <input type="text" id="meet-in" placeholder="Rapport oral..." onkeyup="if(event.key==='Enter') sendChat('meet')">
+        `;
+
+        try {
+            localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+            document.getElementById('localVideo').srcObject = localStream;
+            
+            // On appelle les autres
+            db.ref('active_video_peers').once('value', (snap) => {
+                const peers = snap.val();
+                for(let key in peers) {
+                    if(peers[key] !== myPeer.id) {
+                        const call = myPeer.call(peers[key], localStream);
+                        call.on('stream', (remoteStream) => {
+                            const rv = document.getElementById('remoteVideo');
+                            if(rv) rv.srcObject = remoteStream;
+                        });
+                        currentCall = call;
+                    }
+                }
+            });
+        } catch(e) { alert("Caméra non détectée ou bloquée."); }
+
+        db.ref('meetchat').on('value', (s) => {
+            const val = s.val();
+            const box = document.getElementById('meet-chat');
+            if(box && val) {
+                box.innerHTML = Object.values(val).map(m => `<div><b>${m.from}</b>: ${m.text}</div>`).join('');
+                box.scrollTop = box.scrollHeight;
+            }
+        });
+    }
+
+    function exitMeeting() {
+        if(localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+        if(currentCall) { currentCall.close(); currentCall = null; }
+        if(user) db.ref('active_video_peers/' + user.name.replace(/\s+/g, '_')).remove();
+        db.ref('meetchat').off();
+    }
+
+    // --- FONCTIONS CLASSIQUES ---
+
+    function showChat() {
+        document.getElementById('content-area').innerHTML = `
+            <h2>CANAL DE SÉCURITÉ</h2>
+            <div class="chat-area" id="chat-box"></div>
+            <input type="text" id="chat-in" placeholder="Message..." onkeyup="if(event.key==='Enter') sendChat('gen')">
+        `;
+        db.ref('chat').limitToLast(30).on('value', (s) => {
+            const val = s.val();
+            const box = document.getElementById('chat-box');
+            if(box && val) {
+                box.innerHTML = Object.values(val).map(m => `<div><small>[${m.time}]</small> <b>${m.from}</b>: ${m.text}</div>`).join('');
+                box.scrollTop = box.scrollHeight;
+            }
+        });
+    }
+
+    function sendChat(type) {
+        const input = document.getElementById(type === 'gen' ? 'chat-in' : 'meet-in');
+        if(!input.value) return;
+        db.ref(type === 'gen' ? 'chat' : 'meetchat').push({ from: user.name, text: input.value, time: new Date().toLocaleTimeString().slice(0,5) });
+        input.value = "";
+    }
+
+    function toggleMeeting() {
+        const state = localStorage.getItem('scp_meeting_active') === 'true';
+        db.ref('meeting_active').set(!state);
+        if(!state) db.ref('meetchat').remove();
+    }
+
+    function logout() { exitMeeting(); sessionStorage.removeItem('scp_session'); location.reload(); }
+</script>
+</body>
+</html>
